@@ -1,0 +1,69 @@
+name: Build Tix VPN APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android --org com.zentix.tixvpn .
+
+      - name: Remove template tests
+        run: rm -rf test
+
+      - name: Configure Android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          if 'android.permission.INTERNET' not in s:
+              s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\\n    <application', 1)
+          s = s.replace('android:label="tix_vpn"', 'android:label="Tix VPN"')
+          p.write_text(s)
+          g = Path("android/app/build.gradle.kts")
+          if g.exists():
+              t = g.read_text()
+              t = t.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+              g.write_text(t)
+          PY
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Build universal release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tix-VPN-Engine-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
